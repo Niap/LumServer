@@ -1,6 +1,8 @@
 const axios = require('axios');
 const config = require('../config/config');
 const StoryBoard = require('../utils/storyBoard');
+const fs = require('fs').promises;
+const path = require('path');
 
 class OpenRouterService {
     constructor() {
@@ -160,6 +162,112 @@ class OpenRouterService {
         });
 
         return result;
+    }
+
+    async generateImage(params) {
+        try {
+            const imageModel = 'google/gemini-2.5-flash-image-preview';
+            
+            const imagePrompt = `Generate an image: ${params.prompt}`;
+            
+            const requestParams = {
+                model: imageModel,
+                messages: [
+                    {
+                        role: 'user',
+                        content: imagePrompt
+                    }
+                ],
+                max_tokens: params.max_tokens || 1000,
+                temperature: params.temperature || 0.7
+            };
+
+            console.log('Image generation params:', requestParams);
+
+            const response = await this.chatCompletion(requestParams);
+
+
+            // 按照x.json格式提取图片数据
+            const images = [];
+            
+        
+            // 检查choices[0].message.images
+            if (response.choices && 
+                response.choices[0] && 
+                response.choices[0].message && 
+                response.choices[0].message.images &&
+                Array.isArray(response.choices[0].message.images)) {
+                
+                for (const imageData of response.choices[0].message.images) {
+                    if (imageData.type === 'image_url' && 
+                        imageData.image_url && 
+                        imageData.image_url.url &&
+                        imageData.image_url.url.startsWith('data:image/')) {
+                        
+                        const savedImage = await this.saveBase64Image(imageData.image_url.url, params.prompt);
+                        images.push(savedImage);
+                    }
+                }
+            }
+            console.log("Images", images);
+
+            const result = {
+                success: true,
+                model: imageModel,
+                prompt: params.prompt,
+                images: images,
+                total_images: images.length
+            };
+            
+            console.log('Processed image generation result:', {
+                imagesCount: images.length,
+                savedPaths: images.map(img => img.path)
+            });
+            
+            return result;
+        } catch (error) {
+            console.error('Image generation error:', error.message);
+            throw new Error(`Image generation failed: ${error.message}`);
+        }
+    }
+
+    async saveBase64Image(base64Data, prompt = 'generated') {
+        try {
+            // 解析base64数据
+            const matches = base64Data.match(/^data:image\/([a-zA-Z]*);base64,(.+)$/);
+            if (!matches) {
+                throw new Error('Invalid base64 image format');
+            }
+
+            const imageType = matches[1]; // png, jpg, etc.
+            const imageBuffer = Buffer.from(matches[2], 'base64');
+
+            // 创建文件名
+            const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+            const sanitizedPrompt = prompt.replace(/[^a-zA-Z0-9]/g, '_').substring(0, 50);
+            const filename = `${timestamp}_${sanitizedPrompt}.${imageType}`;
+            
+            // 确保images目录存在
+            const imagesDir = path.join(__dirname, '../../images');
+            await fs.mkdir(imagesDir, { recursive: true });
+            
+            const filepath = path.join(imagesDir, filename);
+            
+            // 保存文件
+            await fs.writeFile(filepath, imageBuffer);
+            
+            console.log(`Image saved to: ${filepath}`);
+            
+            return {
+                filename: filename,
+                path: filepath,
+                size: imageBuffer.length,
+                type: imageType
+            };
+        } catch (error) {
+            console.error('Failed to save image:', error.message);
+            throw new Error(`Image save failed: ${error.message}`);
+        }
     }
 }
 

@@ -13,7 +13,8 @@ router.get('/', (req, res) => {
         endpoints: {
             health: '/health',
             models: '/models',
-            storyboard: '/storyboard/generate'
+            storyboard: '/storyboard/generate',
+            image: '/image/generate'
         }
     });
 });
@@ -67,6 +68,34 @@ router.post('/storyboard/generate', validateStoryboardRequest, async (req, res) 
         console.error('Storyboard Generation Error:', error.message);
         res.status(500).json({
             error: 'Failed to generate storyboard',
+            message: error.message
+        });
+    }
+});
+
+router.post('/image/generate', async (req, res) => {
+    try {
+        const { prompt, style = 'realistic', size = '1024x1024', count = 1, format = 'url' } = req.body;
+        const result = await openRouterService.generateImage({ prompt, style, size, count, format });
+        const images = Array.isArray(result) ? result : [result];
+
+        res.json({
+            success: true,
+            data: {
+                prompt,
+                style,
+                size,
+                requested_count: count,
+                returned_count: images.length,
+                format,
+                images,
+                generated_at: new Date().toISOString()
+            }
+        });
+    } catch (error) {
+        console.error('Image Generation Error:', error.message);
+        res.status(500).json({
+            error: 'Failed to generate image',
             message: error.message
         });
     }
