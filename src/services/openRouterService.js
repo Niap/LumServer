@@ -80,6 +80,42 @@ class OpenRouterService {
 
     async generateStoryboard(params) {
         try {
+            // 立即创建一个pending状态的storyboard记录
+            const validatedParams = this.storyBoard.validateParams(params);
+            
+            const pendingStoryboard = {
+                title: params.title || `Storyboard - ${new Date().toISOString()}`,
+                description: params.description || validatedParams.text.substring(0, 255),
+                style: validatedParams.style,
+                duration: validatedParams.duration,
+                scenes: [],
+                status: 'pending'
+            };
+
+            const savedRecord = await postgresService.saveStoryboard(pendingStoryboard);
+            console.log(`Created pending storyboard with ID: ${savedRecord.id}`);
+
+            // 异步处理生成，不等待结果
+            this.processStoryboardGeneration(savedRecord.id, params).catch(error => {
+                console.error(`Background storyboard generation failed for ID ${savedRecord.id}:`, error.message);
+            });
+
+            return {
+                id: savedRecord.id,
+                status: 'pending',
+                message: 'Storyboard generation started',
+                created_at: savedRecord.created_at
+            };
+        } catch (error) {
+            throw new Error(`Failed to start storyboard generation: ${error.message}`);
+        }
+    }
+
+    async processStoryboardGeneration(storyboardId, params) {
+        try {
+            // 更新状态为processing
+            await postgresService.updateStoryboard(storyboardId, { status: 'processing' });
+
             // 验证和规范化参数
             const validatedParams = this.storyBoard.validateParams(params);
             
@@ -90,7 +126,7 @@ class OpenRouterService {
                 ...params.options
             });
 
-            console.log('Generated Prompt:', prompt);
+            console.log(`Processing storyboard ${storyboardId} with prompt:`, prompt);
             
             // 获取配置
             const storyBoardConfig = this.storyBoard.getConfig(params.options);
@@ -128,39 +164,21 @@ class OpenRouterService {
             // 动态验证结果
             this.validateStoryboardResult(result);
             
-            // 保存到数据库
-            try {
-                const storyboardData = {
-                    title: params.title || result.title || `Storyboard - ${new Date().toISOString()}`,
-                    description: params.description || result.description || validatedParams.text.substring(0, 255),
-                    style: validatedParams.style,
-                    duration: validatedParams.duration,
-                    scenes: result.scenes
-                };
+            // 更新数据库记录为completed状态
+            await postgresService.updateStoryboard(storyboardId, {
+                scenes: result.scenes,
+                status: 'completed'
+            });
 
-                const savedStoryboard = await postgresService.saveStoryboard(storyboardData);
-                
-                console.log(`Storyboard saved to database with ID: ${savedStoryboard.id}`);
-                
-                // 返回包含数据库信息的完整结果
-                return {
-                    ...result,
-                    id: savedStoryboard.id,
-                    created_at: savedStoryboard.created_at,
-                    updated_at: savedStoryboard.updated_at,
-                    saved: true
-                };
-            } catch (dbError) {
-                console.error('Failed to save storyboard to database:', dbError.message);
-                // 即使数据库保存失败，仍返回生成的结果，但标记为未保存
-                return {
-                    ...result,
-                    saved: false,
-                    saveError: dbError.message
-                };
-            }
+            console.log(`Storyboard ${storyboardId} generation completed successfully`);
         } catch (error) {
-            throw new Error(`Storyboard generation failed: ${error.message}`);
+            console.error(`Storyboard ${storyboardId} generation failed:`, error.message);
+            
+            // 更新状态为failed
+            await postgresService.updateStoryboard(storyboardId, {
+                status: 'failed',
+                description: `Generation failed: ${error.message}`
+            });
         }
     }
 

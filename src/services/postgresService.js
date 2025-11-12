@@ -75,10 +75,10 @@ class PostgresService {
 
     // Storyboard相关操作
     async saveStoryboard(storyboardData) {
-        const { title, description, style, duration, scenes } = storyboardData;
+        const { title, description, style, duration, scenes, status = 'completed' } = storyboardData;
         const result = await this.query(
-            'INSERT INTO storyboards (title, description, style, duration, scenes) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-            [title, description, style, duration, JSON.stringify(scenes)]
+            'INSERT INTO storyboards (title, description, style, duration, scenes, status) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
+            [title, description, style, duration, JSON.stringify(scenes), status]
         );
         return result.rows[0];
     }
@@ -97,11 +97,42 @@ class PostgresService {
     }
 
     async updateStoryboard(id, updateData) {
-        const { title, description, style, duration, scenes } = updateData;
-        const result = await this.query(
-            'UPDATE storyboards SET title = $2, description = $3, style = $4, duration = $5, scenes = $6, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING *',
-            [id, title, description, style, duration, JSON.stringify(scenes)]
-        );
+        const { title, description, style, duration, scenes, status } = updateData;
+        
+        // Build dynamic update query based on provided fields
+        const fields = [];
+        const values = [id];
+        let paramCount = 1;
+
+        if (title !== undefined) {
+            fields.push(`title = $${++paramCount}`);
+            values.push(title);
+        }
+        if (description !== undefined) {
+            fields.push(`description = $${++paramCount}`);
+            values.push(description);
+        }
+        if (style !== undefined) {
+            fields.push(`style = $${++paramCount}`);
+            values.push(style);
+        }
+        if (duration !== undefined) {
+            fields.push(`duration = $${++paramCount}`);
+            values.push(duration);
+        }
+        if (scenes !== undefined) {
+            fields.push(`scenes = $${++paramCount}`);
+            values.push(JSON.stringify(scenes));
+        }
+        if (status !== undefined) {
+            fields.push(`status = $${++paramCount}`);
+            values.push(status);
+        }
+
+        fields.push(`updated_at = CURRENT_TIMESTAMP`);
+
+        const query = `UPDATE storyboards SET ${fields.join(', ')} WHERE id = $1 RETURNING *`;
+        const result = await this.query(query, values);
         return result.rows[0];
     }
 

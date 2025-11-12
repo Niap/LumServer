@@ -1,6 +1,6 @@
 # LumServer
 
-基于Node.js和Express的HTTP服务端项目，提供RESTful API服务。
+基于Node.js和Express的HTTP服务端项目，提供分镜脚本生成和图像生成的REST API服务。
 
 ## 特性
 
@@ -13,6 +13,8 @@
 - ✅ 请求验证
 - ✅ 速率限制
 - ✅ 安全中间件（Helmet）
+- ✅ PostgreSQL数据库支持
+- ✅ OpenRouter AI服务集成
 - ✅ 单元测试（Jest）
 - ✅ 代码规范（ESLint）
 
@@ -20,6 +22,8 @@
 
 - **运行时**: Node.js 16+
 - **框架**: Express.js
+- **数据库**: PostgreSQL
+- **AI服务**: OpenRouter API
 - **日志**: Winston
 - **测试**: Jest + Supertest
 - **代码规范**: ESLint
@@ -41,6 +45,12 @@ npm install
 cp .env.example .env
 ```
 
+### 启动数据库（Docker）
+
+```bash
+docker-compose up postgres -d
+```
+
 ### 启动开发服务器
 
 ```bash
@@ -59,23 +69,103 @@ npm start
 
 ### 基础接口
 
-- `GET /health` - 健康检查
-- `GET /api` - API信息
+| 方法 | 路径 | 描述 | 响应 |
+|------|------|------|------|
+| GET | `/health` | 健康检查 | 服务器和数据库状态 |
+| GET | `/api` | API信息 | 版本信息和端点列表 |
 
-### 用户管理
+### AI模型
 
-- `GET /api/users` - 获取用户列表（支持分页）
-- `GET /api/users/:id` - 获取单个用户
-- `POST /api/users` - 创建用户
-- `PUT /api/users/:id` - 更新用户
-- `DELETE /api/users/:id` - 删除用户
+| 方法 | 路径 | 描述 | 参数 |
+|------|------|------|------|
+| GET | `/api/models` | 获取可用AI模型列表 | 无 |
 
-### 认证
+### 分镜脚本生成
 
-- `POST /api/auth/login` - 用户登录
-- `POST /api/auth/register` - 用户注册
-- `GET /api/auth/profile` - 获取用户信息
-- `POST /api/auth/logout` - 用户登出
+| 方法 | 路径 | 描述 | 参数 |
+|------|------|------|------|
+| POST | `/api/storyboard/generate` | 生成分镜脚本（异步） | `text`, `style`, `duration`, `title`, `description` |
+| GET | `/api/storyboard/:id` | 获取分镜详情 | 路径参数：`id` |
+| GET | `/api/storyboard/:id/status` | 查询分镜生成状态 | 路径参数：`id` |
+
+#### 分镜生成请求示例
+
+```bash
+curl -X POST http://localhost:3000/api/storyboard/generate \
+  -H "Content-Type: application/json" \
+  -d '{
+    "text": "一个关于咖啡的温馨故事",
+    "style": "cinematic",
+    "duration": 60,
+    "title": "Coffee Story",
+    "description": "温馨的咖啡故事分镜"
+  }'
+```
+
+#### 分镜生成响应示例
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": 1,
+    "status": "pending",
+    "message": "Storyboard generation started",
+    "input_text": "一个关于咖啡的温馨故事",
+    "style": "cinematic",
+    "duration_seconds": 60,
+    "polling_url": "/api/storyboard/1/status",
+    "created_at": "2024-01-01T12:00:00.000Z"
+  }
+}
+```
+
+### 图像生成
+
+| 方法 | 路径 | 描述 | 参数 |
+|------|------|------|------|
+| POST | `/api/image/generate` | 生成图像 | `prompt`, `style`, `size`, `count`, `format` |
+
+#### 图像生成请求示例
+
+```bash
+curl -X POST http://localhost:3000/api/image/generate \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "low-motion shot of coffee cup tipping over on a laptop keyboard in a dark apartment, droplets suspended in air",
+    "style": "realistic",
+    "size": "1024x1024"
+  }'
+```
+
+## 参数说明
+
+### 分镜生成参数
+
+| 参数 | 类型 | 必需 | 默认值 | 描述 |
+|------|------|------|--------|------|
+| text | string | 是 | - | 用于生成分镜的文本内容（10-2000字符） |
+| style | string | 否 | cinematic | 分镜风格（cinematic, documentary, commercial, artistic, minimal） |
+| duration | number | 否 | 60 | 总时长（30-300秒） |
+| title | string | 否 | - | 分镜标题 |
+| description | string | 否 | - | 分镜描述 |
+
+### 图像生成参数
+
+| 参数 | 类型 | 必需 | 默认值 | 描述 |
+|------|------|------|--------|------|
+| prompt | string | 是 | - | 图像生成提示词 |
+| style | string | 否 | realistic | 图像风格 |
+| size | string | 否 | 1024x1024 | 图像尺寸 |
+| count | number | 否 | 1 | 生成数量 |
+| format | string | 否 | url | 返回格式 |
+
+## 分镜状态说明
+
+- `pending` - 生成请求已接收，等待处理
+- `processing` - 正在生成中
+- `completed` - 生成完成
+- `failed` - 生成失败
 
 ## 测试
 
@@ -83,12 +173,6 @@ npm start
 
 ```bash
 npm test
-```
-
-运行测试并生成覆盖率报告：
-
-```bash
-npm run test:coverage
 ```
 
 ## 代码规范
@@ -112,13 +196,16 @@ npm run lint:fix
 │   ├── config/            # 配置文件
 │   ├── middleware/        # 中间件
 │   ├── routes/            # 路由定义
+│   ├── services/          # 服务层
 │   ├── utils/             # 工具函数
 │   └── index.js           # 入口文件
 ├── tests/                 # 测试文件
 ├── logs/                  # 日志文件
+├── images/                # 生成的图像文件
+├── postgreData/           # PostgreSQL数据文件
 ├── .env.example           # 环境变量示例
-├── .eslintrc.json         # ESLint配置
-├── jest.config.js         # Jest配置
+├── docker-compose.yml     # Docker编排文件
+├── init.sql               # 数据库初始化脚本
 └── package.json           # 项目配置
 ```
 
@@ -128,67 +215,35 @@ npm run lint:fix
 |--------|------|--------|
 | PORT | 服务器端口 | 3000 |
 | NODE_ENV | 运行环境 | development |
-| CORS_ORIGIN | CORS允许的源 | * |
-| LOG_LEVEL | 日志级别 | info |
-
-## 开发指南
-
-### 添加新路由
-
-1. 在 `src/routes/` 目录下创建新的路由文件
-2. 在 `src/routes/index.js` 中注册新路由
-3. 添加相应的测试文件
-
-### 添加中间件
-
-1. 在 `src/middleware/` 目录下创建中间件文件
-2. 在需要的地方引入并使用
-
-### 日志记录
-
-使用 `src/utils/logger.js` 中的logger实例：
-
-```javascript
-const { logger } = require('./utils/logger');
-
-logger.info('信息日志');
-logger.error('错误日志');
-logger.debug('调试日志');
-```
+| OPENROUTER_API_KEY | OpenRouter API密钥 | - |
+| DB_HOST | 数据库主机 | localhost |
+| DB_PORT | 数据库端口 | 5432 |
+| DB_NAME | 数据库名称 | lumserver |
+| DB_USER | 数据库用户 | lumserver |
+| DB_PASSWORD | 数据库密码 | lumserver_password |
 
 ## 部署
 
-### Docker部署
+### Docker Compose部署
+
+```bash
+# 启动所有服务
+docker-compose up -d
+
+# 查看服务状态
+docker-compose ps
+```
+
+### 单独部署
 
 ```bash
 # 构建镜像
 docker build -t lumserver .
 
 # 运行容器
-docker run -p 3000:3000 lumserver
+docker run -p 3000:3000 -e OPENROUTER_API_KEY=your_key lumserver
 ```
-
-### PM2部署
-
-```bash
-# 安装PM2
-npm install -g pm2
-
-# 启动应用
-pm2 start src/index.js --name lumserver
-
-# 查看状态
-pm2 status
-```
-
-## 贡献指南
-
-1. Fork 项目
-2. 创建特性分支 (`git checkout -b feature/AmazingFeature`)
-3. 提交更改 (`git commit -m 'Add some AmazingFeature'`)
-4. 推送到分支 (`git push origin feature/AmazingFeature`)
-5. 创建 Pull Request
 
 ## 许可证
 
-本项目使用 MIT 许可证。详见 [LICENSE](LICENSE) 文件。
+本项目使用 MIT 许可证。

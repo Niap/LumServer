@@ -72,36 +72,79 @@ router.get('/storyboard/:id', async (req, res) => {
     }
 });
 
-// 分镜生成端点
+// 分镜生成端点 (现在使用异步生成)
 router.post('/storyboard/generate', validateStoryboardRequest, async (req, res) => {
     try {
-        const { text, style = 'cinematic', duration = 60 } = req.body;
+        const { text, style = 'cinematic', duration = 60, title, description } = req.body;
         
-        const storyboard = await openRouterService.generateStoryboard({
+        const result = await openRouterService.generateStoryboard({
             text,
             style,
-            duration
+            duration,
+            title,
+            description
         });
-        console.log('Generated Storyboard:', storyboard);
-
-        const storyboardId = storyboard.id || storyboard._id || storyboard.storyboardId || null;
 
         res.json({
             success: true,
             data: {
-                id: storyboardId,
+                id: result.id,
+                status: result.status,
+                message: result.message,
                 input_text: text,
-                duration_seconds: duration,
                 style,
-                scenes: storyboard.scenes,
-                total_scenes: storyboard.scenes.length,
-                generated_at: new Date().toISOString()
+                duration_seconds: duration,
+                polling_url: `/api/storyboard/${result.id}/status`,
+                created_at: result.created_at
             }
         });
     } catch (error) {
         console.error('Storyboard Generation Error:', error.message);
         res.status(500).json({
-            error: 'Failed to generate storyboard',
+            error: 'Failed to start storyboard generation',
+            message: error.message
+        });
+    }
+});
+
+// 分镜状态查询端点
+router.get('/storyboard/:id/status', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const storyboard = await openRouterService.getStoryboard(id);
+        
+        if (!storyboard) {
+            return res.status(404).json({
+                error: 'Storyboard not found',
+                message: `No storyboard found with id ${id}`
+            });
+        }
+
+        const responseData = {
+            success: true,
+            data: {
+                id: storyboard.id,
+                status: storyboard.status || 'unknown',
+                title: storyboard.title,
+                description: storyboard.description,
+                style: storyboard.style,
+                duration_seconds: storyboard.duration,
+                created_at: storyboard.created_at,
+                updated_at: storyboard.updated_at
+            }
+        };
+
+        // 只有在completed状态时才返回scenes
+        if (storyboard.status === 'completed') {
+            responseData.data.scenes = storyboard.scenes || [];
+            responseData.data.total_scenes = (storyboard.scenes || []).length;
+        }
+
+        res.json(responseData);
+    } catch (error) {
+        console.error('Get Storyboard Status Error:', error.message);
+        res.status(500).json({
+            error: 'Failed to retrieve storyboard status',
             message: error.message
         });
     }
