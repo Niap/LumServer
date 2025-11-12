@@ -3,6 +3,7 @@ const config = require('../config/config');
 const StoryBoard = require('../utils/storyBoard');
 const fs = require('fs').promises;
 const path = require('path');
+const postgresService = require('./postgresService');
 
 class OpenRouterService {
     constructor() {
@@ -166,6 +167,31 @@ class OpenRouterService {
 
     async generateImage(params) {
         try {
+            // 先查询数据库是否已有相同prompt的图片
+            const existingImages = await postgresService.getImagesByPrompt(params.prompt);
+            
+            if (existingImages && existingImages.length > 0) {
+                console.log(`Found ${existingImages.length} existing images for prompt: "${params.prompt}"`);
+                
+                return {
+                    success: true,
+                    model: 'cached',
+                    prompt: params.prompt,
+                    images: existingImages.map(img => ({
+                        id: img.id,
+                        filename: img.filename,
+                        path: img.path,
+                        prompt: img.prompt,
+                        size: img.size,
+                        type: img.type,
+                        model: img.model,
+                        created_at: img.created_at
+                    })),
+                    total_images: existingImages.length,
+                    cached: true
+                };
+            }
+
             const imageModel = 'google/gemini-2.5-flash-image-preview';
             
             const imagePrompt = `Generate an image: ${params.prompt}`;
@@ -186,45 +212,54 @@ class OpenRouterService {
 
             const response = await this.chatCompletion(requestParams);
 
-
-            // 按照x.json格式提取图片数据
-            const images = [];
-            
-        
-            // 检查choices[0].message.images
-            if (response.choices && 
-                response.choices[0] && 
-                response.choices[0].message && 
-                response.choices[0].message.images &&
-                Array.isArray(response.choices[0].message.images)) {
+            // 只处理第一张图片
+            const firstImage = response?.choices?.[0]?.message?.images?.[0];
+            if (
+                firstImage &&
+                firstImage.type === 'image_url' &&
+                firstImage.image_url &&
+                firstImage.image_url.url &&
+                firstImage.image_url.url.startsWith('data:image/')
+            ) {
+                const fileInfo = await this.saveBase64Image(firstImage.image_url.url, params.prompt);
                 
-                for (const imageData of response.choices[0].message.images) {
-                    if (imageData.type === 'image_url' && 
-                        imageData.image_url && 
-                        imageData.image_url.url &&
-                        imageData.image_url.url.startsWith('data:image/')) {
-                        
-                        const savedImage = await this.saveBase64Image(imageData.image_url.url, params.prompt);
-                        images.push(savedImage);
-                    }
-                }
-            }
-            console.log("Images", images);
+                const imageRecord = {
+                    filename: fileInfo.filename,
+                    path: fileInfo.path,
+                    prompt: params.prompt,
+                    size: fileInfo.size,
+                    type: fileInfo.type,
+                    model: imageModel,
+                    created_at: new Date()
+                };
 
-            const result = {
-                success: true,
-                model: imageModel,
-                prompt: params.prompt,
-                images: images,
-                total_images: images.length
-            };
-            
-            console.log('Processed image generation result:', {
-                imagesCount: images.length,
-                savedPaths: images.map(img => img.path)
-            });
-            
-            return result;
+                const savedImage = await postgresService.saveImage(imageRecord);
+
+                const result = {
+                    success: true,
+                    model: imageModel,
+                    prompt: params.prompt,
+                    image: {
+                        id: savedImage.id,
+                        filename: fileInfo.filename,
+                        path: fileInfo.path,
+                        prompt: params.prompt,
+                        size: fileInfo.size,
+                        type: fileInfo.type,
+                        model: imageModel,
+                        created_at: savedImage.created_at
+                    },
+                    cached: false
+                };
+                
+                console.log('Processed image generation result:', {
+                    savedPath: fileInfo.path
+                });
+                
+                return result;
+            }
+
+            throw new Error('No valid image data received from API');
         } catch (error) {
             console.error('Image generation error:', error.message);
             throw new Error(`Image generation failed: ${error.message}`);

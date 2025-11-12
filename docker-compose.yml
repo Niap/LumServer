@@ -1,0 +1,46 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: lumserver_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lumserver
+      POSTGRES_USER: lumserver
+      POSTGRES_PASSWORD: lumserver_password
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./postgreData:/var/lib/postgresql/data
+      - ./init-db:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lumserver -d lumserver"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  lumserver:
+    build: .
+    container_name: lumserver_app
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      NODE_ENV: production
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: lumserver
+      DB_USER: lumserver
+      DB_PASSWORD: lumserver_password
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./logs:/app/logs
+      - ./images:/app/images
+
+networks:
+  default:
+    name: lumserver_network

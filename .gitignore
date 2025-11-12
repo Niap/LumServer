@@ -61,3 +61,6 @@ build/
 # 临时文件
 tmp/
 temp/
+
+#postgreData
+postgreData/

@@ -8,9 +8,22 @@ require('dotenv').config();
 const { logger } = require('./utils/logger');
 const errorHandler = require('./middleware/errorHandler');
 const routes = require('./routes');
+const postgresService = require('./services/postgresService');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+// 初始化数据库连接
+async function initializeDatabase() {
+    try {
+        logger.info('正在初始化数据库连接...');
+        await postgresService.initialize();
+        logger.info('数据库连接初始化成功');
+    } catch (error) {
+        logger.error('数据库连接初始化失败:', error.message);
+        process.exit(1);
+    }
+}
 
 // 安全中间件
 app.use(helmet());
@@ -44,12 +57,22 @@ app.use(limiter);
 app.use('/api', routes);
 
 // 健康检查
-app.get('/health', (req, res) => {
-    res.json({
-        status: 'OK',
-        timestamp: new Date().toISOString(),
-        uptime: process.uptime()
-    });
+app.get('/health', async (req, res) => {
+    try {
+        const dbHealth = await postgresService.healthCheck();
+        res.json({
+            status: 'OK',
+            timestamp: new Date().toISOString(),
+            uptime: process.uptime(),
+            database: dbHealth
+        });
+    } catch (error) {
+        res.status(500).json({
+            status: 'ERROR',
+            timestamp: new Date().toISOString(),
+            error: error.message
+        });
+    }
 });
 
 // 404处理
@@ -64,20 +87,39 @@ app.use('*', (req, res) => {
 app.use(errorHandler);
 
 // 启动服务器
-app.listen(PORT, () => {
-    logger.info(`服务器启动成功，端口: ${PORT}`);
-    logger.info(`环境: ${process.env.NODE_ENV || 'development'}`);
-});
+async function startServer() {
+    try {
+        // 先初始化数据库
+        await initializeDatabase();
+        
+        // 启动HTTP服务器
+        app.listen(PORT, () => {
+            logger.info(`服务器启动成功，端口: ${PORT}`);
+            logger.info(`环境: ${process.env.NODE_ENV || 'development'}`);
+        });
+    } catch (error) {
+        logger.error('服务器启动失败:', error.message);
+        process.exit(1);
+    }
+}
 
 // 优雅关闭
-process.on('SIGTERM', () => {
-    logger.info('收到SIGTERM信号，正在关闭服务器...');
-    process.exit(0);
-});
+async function gracefulShutdown() {
+    logger.info('正在关闭服务器...');
+    try {
+        await postgresService.close();
+        logger.info('数据库连接已关闭');
+        process.exit(0);
+    } catch (error) {
+        logger.error('关闭服务器时发生错误:', error.message);
+        process.exit(1);
+    }
+}
 
-process.on('SIGINT', () => {
-    logger.info('收到SIGINT信号，正在关闭服务器...');
-    process.exit(0);
-});
+process.on('SIGTERM', gracefulShutdown);
+process.on('SIGINT', gracefulShutdown);
+
+// 启动应用
+startServer();
 
 module.exports = app;
