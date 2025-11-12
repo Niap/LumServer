@@ -57,6 +57,27 @@ class OpenRouterService {
         }
     }
 
+    async getStoryboard(id) {
+        try {
+            if (!id) throw new Error('Storyboard ID is required');
+            const storyboard = await postgresService.getStoryboardById(id);
+            if (!storyboard) throw new Error('Storyboard not found');
+            return {
+                success: true,
+                id: storyboard.id,
+                title: storyboard.title,
+                description: storyboard.description,
+                style: storyboard.style,
+                duration: storyboard.duration,
+                scenes: storyboard.scenes,
+                created_at: storyboard.created_at,
+                updated_at: storyboard.updated_at
+            };
+        } catch (error) {
+            throw new Error(`Get storyboard failed: ${error.message}`);
+        }
+    }
+
     async generateStoryboard(params) {
         try {
             // 验证和规范化参数
@@ -107,7 +128,37 @@ class OpenRouterService {
             // 动态验证结果
             this.validateStoryboardResult(result);
             
-            return result;
+            // 保存到数据库
+            try {
+                const storyboardData = {
+                    title: params.title || result.title || `Storyboard - ${new Date().toISOString()}`,
+                    description: params.description || result.description || validatedParams.text.substring(0, 255),
+                    style: validatedParams.style,
+                    duration: validatedParams.duration,
+                    scenes: result.scenes
+                };
+
+                const savedStoryboard = await postgresService.saveStoryboard(storyboardData);
+                
+                console.log(`Storyboard saved to database with ID: ${savedStoryboard.id}`);
+                
+                // 返回包含数据库信息的完整结果
+                return {
+                    ...result,
+                    id: savedStoryboard.id,
+                    created_at: savedStoryboard.created_at,
+                    updated_at: savedStoryboard.updated_at,
+                    saved: true
+                };
+            } catch (dbError) {
+                console.error('Failed to save storyboard to database:', dbError.message);
+                // 即使数据库保存失败，仍返回生成的结果，但标记为未保存
+                return {
+                    ...result,
+                    saved: false,
+                    saveError: dbError.message
+                };
+            }
         } catch (error) {
             throw new Error(`Storyboard generation failed: ${error.message}`);
         }

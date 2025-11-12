@@ -112,10 +112,10 @@ class PostgresService {
 
     // Image相关操作
     async saveImage(imageData) {
-        const { filename, path, prompt, size, type } = imageData;
+        const { filename, path, prompt, size, type, model, created_at } = imageData;
         const result = await this.query(
-            'INSERT INTO images (filename, path, prompt, size, type) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-            [filename, path, prompt, size, type]
+            'INSERT INTO images (filename, path, prompt, size, type, model, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *',
+            [filename, path, prompt, size, type, model, created_at || new Date()]
         );
         return result.rows[0];
     }
